@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+*.dump
+*.db
+*.db-wal
+*.db-shm
+.venv/
+__pycache__/
+node_modules/
+frontend/dist/
+.desloppify/
+scorecard.png

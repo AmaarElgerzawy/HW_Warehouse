@@ -1,0 +1,22 @@
+[Unit]
+Description=HW Warehouse
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=hwapp
+WorkingDirectory=/opt/hw-warehouse/current/backend
+Environment=APP_PORT=8000 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/hw-warehouse/app.env
+# Only nginx on this machine may tell the app the visitor's real address.
+ExecStart=/opt/hw-warehouse/current/venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port ${APP_PORT} \
+    --proxy-headers --forwarded-allow-ips 127.0.0.1 --timeout-graceful-shutdown 5 --no-access-log
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

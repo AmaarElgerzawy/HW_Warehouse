@@ -114,7 +114,7 @@ def test_rename_keeps_the_account_and_reused_name_does_not(w, directory):
     directory.people.clear()
     directory.add("sara.ali", "g3")
     sign_in("sara.ali", 403)
-    assert account(w, "sara.ali")["id"] != old and account(w, f"sara.ali~{old}")["status"] == "disabled"
+    assert account(w, "sara.ali")["id"] != old and account(w, f"sara.ali~{old}")["id"] == old
 
 
 def test_leaving_the_group_ends_the_session(w, directory):
@@ -126,13 +126,59 @@ def test_leaving_the_group_ends_the_session(w, directory):
     del directory.people["sara"]
     directory.down = True
     with pytest.raises(ad.AdError):
-        accounts.sign_out_removed()
+        accounts.sync()
     sara.get("/auth/me")
     directory.down = False
-    assert accounts.sign_out_removed() == 1
+    accounts.sync()
     sara.get("/auth/me", 401)
     omar.get("/auth/me")
     w.admin.get("/auth/me")
+
+
+def test_members_are_listed_before_they_sign_in(w, directory):
+    for name in ("sara", "omar", "admin", "store"):
+        directory.add(name)
+    accounts.sync()
+    accounts.sync()
+    users = w.admin.get("/users")["users"]
+    assert sorted((u["username"], u["status"]) for u in users if u["source"] == "ad") == [
+        ("omar", "pending"), ("sara", "pending"), ("store", "pending")]
+    assert account(w, "admin")["source"] == "local"
+    w.admin.get("/auth/me")
+    waiting = lambda: [n for n in w.admin.get("/notifications")["notifications"] if n["kind"] == "user_pending"]
+    assert not waiting()
+    approve(w, "sara")
+    sign_in("sara")
+    sign_in("omar", 403)
+    sign_in("omar", 403)
+    assert len(waiting()) == 1
+    accounts.sync()
+    assert account(w, "sara")["status"] == "active"
+
+
+def test_names_moved_between_members_keep_their_accounts(w, directory):
+    directory.add("sara", "g1")
+    directory.add("omar", "g2")
+    accounts.sync()
+    approve(w, "sara")
+    approve(w, "omar")
+    sara, omar = account(w, "sara")["id"], account(w, "omar")["id"]
+    directory.people.clear()
+    directory.add("sara", "g2")
+    directory.add("omar", "g1")
+    accounts.sync()
+    assert (account(w, "sara")["id"], account(w, "omar")["id"]) == (omar, sara)
+    assert account(w, "sara")["status"] == account(w, "omar")["status"] == "active"
+
+
+def test_rename_to_a_local_admins_name_is_ignored(w, directory):
+    directory.add("sara", "g1")
+    accounts.sync()
+    directory.people.clear()
+    directory.add("admin", "g1")
+    accounts.sync()
+    w.admin.get("/auth/me")
+    assert account(w, "admin")["source"] == "local" and account(w, "sara")["source"] == "ad"
 
 
 def test_passwords_and_new_accounts_belong_to_ad(w, directory):

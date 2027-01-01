@@ -1,9 +1,11 @@
+import logging
 import os
 import secrets
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from .. import accounts, ad
 from .. import security as sec
 from ..common import Body, Name, audit, notify, users_with
 from ..db import tx
@@ -11,6 +13,7 @@ from ..errors import ApiError
 from ..events import publish
 
 router = APIRouter()
+log = logging.getLogger("hw.auth")
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "1") != "0"
 
 
@@ -40,22 +43,45 @@ def start_session(conn, response: Response, user_id: int) -> None:
                         samesite="strict", path="/")
 
 
+def check_local(row: dict | None, password: str) -> dict | None:
+    # Hashing is slow on purpose, so it runs with no database connection or lock held.
+    valid = sec.verify_password(password, row["password_hash"] if row else sec.DUMMY_HASH)
+    return row if row and valid and sec.may_sign_in(row) else None
+
+
+def check_ad(username: str, password: str, ip: str) -> dict | None:
+    try:
+        person = ad.find(username)
+        return accounts.link(person, ip) if person and ad.verify(person, password) else None
+    except ad.AdError as exc:
+        log.error("Active Directory sign-in failed: %s", exc)
+        raise ApiError(503, "ad_down", "Active Directory is unavailable") from exc
+
+
+@router.get("/auth/config")
+def config():
+    """What the sign-in page needs to know before anyone signs in."""
+    return {"ad": ad.enabled()}
+
+
 @router.post("/auth/login")
 def login(body: Login, request: Request, response: Response):
-    ip, username = sec.client_ip(request), body.username.lower()
+    ip = sec.client_ip(request)
+    username = ad.clean_username(body.username) if ad.enabled() else body.username.lower()
     sec.throttle("login", username, ip, per_user=8, per_ip=40)
     with tx() as conn:
         row = conn.execute("SELECT * FROM users WHERE lower(username) = %s", (username,)).fetchone()
-    # Hashing is slow on purpose, so it runs with no database connection or lock held.
-    valid = sec.verify_password(body.password, row["password_hash"] if row else sec.DUMMY_HASH)
-    if not row or not valid:
+    if ad.enabled() and not (row and row["source"] == "local" and row["role"] == "admin"):
+        row = check_ad(username, body.password, ip)
+    else:
+        row = check_local(row, body.password)
+    if not row:
         with tx() as conn:
             audit(conn, None, "LOGIN_FAILED", username, "Invalid credentials", ip)
         raise ApiError(401, "bad_login", "Invalid username or password")
     if row["status"] != "active":
         raise ApiError(403, f"account_{row['status']}", f"Account is {row['status']}")
-    user = sec.User(row["id"], row["username"], row["full_name"], row["role"],
-                    sec.resolve_permissions(row["role"], row["permissions"]), row["must_change_password"], ip)
+    user = sec.make_user(row, ip)
     with tx() as conn:
         conn.execute("DELETE FROM login_attempts WHERE kind = 'login' AND username = %s AND ip = %s", (username, ip))
         start_session(conn, response, user.id)
@@ -65,6 +91,8 @@ def login(body: Login, request: Request, response: Response):
 
 @router.post("/auth/register", status_code=201)
 def register(body: Register, request: Request):
+    if ad.enabled():
+        raise ApiError(403, "ad_account", "Accounts come from Active Directory")
     ip, username = sec.client_ip(request), body.username.lower()
     if len(username) < 3:
         raise ApiError(400, "invalid_input", "Username needs at least 3 characters")
@@ -97,6 +125,8 @@ def logout(request: Request, response: Response):
 
 @router.post("/auth/change-password")
 def change_password(body: ChangePassword, response: Response, user: sec.User = Depends(sec.signed_in)):
+    if user.source == "ad":
+        raise ApiError(400, "ad_account", "This password is managed in Active Directory")
     sec.throttle("password", user.username, user.ip, per_user=8, per_ip=40)
     with tx() as conn:
         stored = conn.execute("SELECT password_hash FROM users WHERE id = %s", (user.id,)).fetchone()["password_hash"]

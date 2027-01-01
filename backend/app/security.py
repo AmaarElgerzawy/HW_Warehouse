@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from fastapi import Depends, Request
 
+from . import ad
 from .db import tx
 from .errors import ApiError
 
@@ -36,6 +37,7 @@ class User:
     role: str
     permissions: list[str]
     must_change_password: bool
+    source: str
     ip: str
 
     @property
@@ -47,7 +49,8 @@ class User:
 
     def public(self) -> dict:
         return {"id": self.id, "username": self.username, "full_name": self.full_name, "role": self.role,
-                "permissions": self.permissions, "must_change_password": self.must_change_password}
+                "permissions": self.permissions, "must_change_password": self.must_change_password,
+                "source": self.source}
 
 
 def hash_password(password: str) -> str:
@@ -94,6 +97,16 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+def may_sign_in(row: dict) -> bool:
+    """With AD on, only AD accounts and local admins (the way in when AD is down). With AD off, only local accounts."""
+    return row["source"] == "ad" or row["role"] == "admin" if ad.enabled() else row["source"] == "local"
+
+
+def make_user(row: dict, ip: str) -> User:
+    return User(row["id"], row["username"], row["full_name"], row["role"],
+                resolve_permissions(row["role"], row["permissions"]), row["must_change_password"], row["source"], ip)
+
+
 def load_user(token: str | None, ip: str = "") -> User | None:
     if not token:
         return None
@@ -103,10 +116,7 @@ def load_user(token: str | None, ip: str = "") -> User | None:
                WHERE s.token_hash = %s AND s.expires_at > now() AND u.status = 'active'""",
             (token_hash(token),),
         ).fetchone()
-    if not row:
-        return None
-    return User(row["id"], row["username"], row["full_name"], row["role"],
-                resolve_permissions(row["role"], row["permissions"]), row["must_change_password"], ip)
+    return make_user(row, ip) if row and may_sign_in(row) else None
 
 
 def signed_in(request: Request) -> User:

@@ -4,7 +4,7 @@ import { ar, en, type Key } from "./i18n";
 
 export type Lang = "ar" | "en";
 export interface User {
-  id: number; username: string; full_name: string; role: string; permissions: string[]; must_change_password: boolean;
+  id: number; username: string; full_name: string; role: string; permissions: string[]; must_change_password: boolean; source: "local" | "ad";
 }
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details: unknown[]) { super(message); }

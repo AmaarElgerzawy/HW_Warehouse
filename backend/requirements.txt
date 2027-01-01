@@ -4,3 +4,4 @@ psycopg[binary]==3.3.11
 psycopg-pool==3.3.4
 openpyxl==3.1.5
 python-dotenv==1.2.1
+ldap3==2.9.1

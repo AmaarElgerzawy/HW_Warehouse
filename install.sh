@@ -124,6 +124,10 @@ prepare_database() {
     fi
     say "Checking the database"
     cli "$RELEASE" "$CONF/app.env.new" check-db || die "The database cannot be used. Check the DB_ settings in .env."
+    if [ -n "$(setting AD_SERVER)" ]; then
+        say "Checking Active Directory"
+        cli "$RELEASE" "$CONF/app.env.new" check-ad || die "Active Directory cannot be used. Check the AD_ settings in .env."
+    fi
     cli "$RELEASE" "$CONF/app.env.new" migrate || die "Updating the tables failed; they were left as they were."
 }
 

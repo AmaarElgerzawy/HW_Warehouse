@@ -37,7 +37,7 @@ def test_admin_routes_refuse_everyone_else(w, path):
 
 def test_every_api_route_needs_a_session(server):
     from app.main import app
-    public = {"/api/auth/login", "/api/auth/register", "/api/auth/logout"}
+    public = {"/api/auth/config", "/api/auth/login", "/api/auth/register", "/api/auth/logout"}
     checked = 0
     for route in walk(app.routes):
         path = route.path.replace("{device_id}", "1").replace("{name}", "faults")

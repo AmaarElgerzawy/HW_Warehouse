@@ -40,31 +40,31 @@ function Users() {
     return r;
   };
   return <>
-    <div className="toolbar"><span className="grow" /><button className="btn btn-primary btn-sm" disabled={!data} onClick={() => setEdit({ role: "store_repair", permissions: data.role_defaults.store_repair })}>+ {t("add_user")}</button></div>
-    <Table head={[t("username"), t("full_name"), t("role"), t("permissions"), t("status"), t("actions")]}>{(data?.users ?? []).map((u: any) => <tr key={u.id}><td className="mono"><strong>{u.username}</strong></td><td>{u.full_name}</td><td><span className="badge b-blue">{t(ROLES.find(([r]) => r === u.role)![1])}</span></td>
+    <div className="toolbar"><span className="grow" /><button className="btn btn-primary btn-sm" disabled={!data} onClick={() => { const role = data.ad ? "admin" : "store_repair"; setEdit({ role, permissions: data.role_defaults[role] }); }}>+ {t(data?.ad ? "add_local_admin" : "add_user")}</button></div>
+    <Table head={[t("username"), t("full_name"), t("role"), t("permissions"), t("status"), t("actions")]}>{(data?.users ?? []).map((u: any) => <tr key={u.id}><td className="mono"><strong>{u.username}</strong>{u.source === "ad" && <> <span className="badge b-indigo">AD</span></>}</td><td>{u.full_name}</td><td><span className="badge b-blue">{t(ROLES.find(([r]) => r === u.role)![1])}</span></td>
       <td><div className="row wrap">{u.permissions.map((p: string) => <span key={p} className="badge b-gray">{t(`perm_${p}` as Key)}</span>)}</div></td><td><Badge kind="usr" value={u.status} /></td>
       <td><div className="row wrap"><button className="btn btn-outline btn-sm" onClick={() => setEdit(u)}>{t("edit_user_perms")}</button>
         {u.status !== "active" && <button className="btn btn-success btn-sm" onClick={() => run("PUT", `/users/${u.id}/status`, { status: "active" })}>{u.status === "pending" ? t("approve_user") : t("reactivate")}</button>}
         {u.id !== me!.id && <>{u.status === "active" && <button className="btn btn-warning btn-sm" onClick={() => setAsk({ user: u, kind: "disable" })}>{t("disable_user")}</button>}
-          <button className="btn btn-outline btn-sm" onClick={() => setAsk({ user: u, kind: "reset" })}>{t("reset_pw")}</button><button className="btn btn-danger btn-sm" onClick={() => setAsk({ user: u, kind: "delete" })}>{t("delete")}</button></>}</div></td></tr>)}</Table>
-    {edit && <UserForm user={edit} all={data.all_permissions} defaults={data.role_defaults} onClose={() => setEdit(null)} />}
+          {u.source === "local" && <button className="btn btn-outline btn-sm" onClick={() => setAsk({ user: u, kind: "reset" })}>{t("reset_pw")}</button>}<button className="btn btn-danger btn-sm" onClick={() => setAsk({ user: u, kind: "delete" })}>{t("delete")}</button></>}</div></td></tr>)}</Table>
+    {edit && <UserForm user={edit} ad={data.ad} all={data.all_permissions} defaults={data.role_defaults} onClose={() => setEdit(null)} />}
     {ask && <Confirm title={`${t(ask.kind === "reset" ? "reset_pw" : ask.kind === "delete" ? "delete" : "disable_user")} — ${ask.user.username}`} text={ask.kind === "reset" ? t("reset_pw_msg") : ask.kind === "delete" ? t("confirm_delete") : ask.user.full_name} onClose={() => setAsk(null)} onYes={yes} />}
     {password && <Modal title={`${t("temp_password_title")} — ${password.name}`} onClose={() => setPassword(null)}><div className="temp-password mono">{password.value}</div><p>{t("temp_password_note")}</p></Modal>}
   </>;
 }
 
-function UserForm({ user, all, defaults, onClose }: { user: any; all: string[]; defaults: Record<string, string[]>; onClose: () => void }) {
+function UserForm({ user, ad, all, defaults, onClose }: { user: any; ad: boolean; all: string[]; defaults: Record<string, string[]>; onClose: () => void }) {
   const { t, run } = useApp();
   const [role, setRole] = useState<string>(user.role);
   const [perms, setPerms] = useState(new Set<string>(user.permissions));
   const flip = (p: string) => setPerms((s) => { const n = new Set(s); n.has(p) ? n.delete(p) : n.add(p); return n; });
-  return <FormModal title={user.id ? `${t("edit_user_perms")} — ${user.username}` : t("add_user")} onClose={onClose} onSubmit={async (d) => {
+  return <FormModal title={user.id ? `${t("edit_user_perms")} — ${user.username}` : t(ad ? "add_local_admin" : "add_user")} onClose={onClose} onSubmit={async (d) => {
     const body = { full_name: d.full_name, role, permissions: [...perms] };
     return !!(await (user.id ? run("PUT", `/users/${user.id}`, body) : run("POST", "/users", { ...body, username: d.username, password: d.password })));
   }}>
     {!user.id && <div className="form-row"><Text label={t("username")} name="username" required minLength={3} autoComplete="off" /><Text label={t("password")} name="password" type="password" required minLength={8} autoComplete="new-password" /></div>}
     <div className="form-row"><Text label={t("full_name")} name="full_name" required defaultValue={user.full_name} />
-      <Field label={t("role")}><select className="select" value={role} onChange={(e) => { setRole(e.target.value); setPerms(new Set(defaults[e.target.value])); }}>{ROLES.map(([r, k]) => <option key={r} value={r}>{t(k)}</option>)}</select></Field></div>
+      <Field label={t("role")}><select className="select" value={role} onChange={(e) => { setRole(e.target.value); setPerms(new Set(defaults[e.target.value])); }}>{ROLES.filter(([r]) => user.id || !ad || r === "admin").map(([r, k]) => <option key={r} value={r}>{t(k)}</option>)}</select></Field></div>
     {role !== "admin" && <><span className="form-label">{t("permissions")}</span><div className="form-row">{all.filter((p) => p !== "audit").map((p) => <Check key={p} label={t(`perm_${p}` as Key)} checked={perms.has(p)} onChange={() => flip(p)} />)}</div></>}
   </FormModal>;
 }

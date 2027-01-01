@@ -73,6 +73,8 @@ function LangButton() {
 function Auth() {
   const { t, run, setUser } = useApp();
   const [register, setRegister] = useState(false);
+  const [ad, setAd] = useState(false);
+  useEffect(() => { call<{ ad: boolean }>("GET", "/auth/config").then((r) => setAd(r.ad), () => {}); }, []);
   const send = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.currentTarget));
@@ -87,6 +89,7 @@ function Auth() {
     <div className="auth-screen"><div className="auth-card">
       <div className="auth-lang-row"><LangButton /></div>
       <div className="auth-brand"><img src="/icon.svg" alt="" /><div><h1>{t("app_title")}</h1><p>{t("app_subtitle")}</p></div></div>
+      {ad && <p className="text-muted" style={{ marginBottom: 14 }}>{t("ad_login_hint")}</p>}
       <form className="stack" onSubmit={send}>
         <Text label={t("username")} name="username" required minLength={register ? 3 : 1} autoComplete="username" />
         {register && <>
@@ -97,9 +100,9 @@ function Auth() {
         <Text label={t("password")} name="password" type="password" required minLength={register ? 8 : 1} autoComplete={register ? "new-password" : "current-password"} />
         <button className="btn btn-primary">{register ? t("submit_request_account") : t("login")}</button>
       </form>
-      <div style={{ textAlign: "center", marginTop: 12 }}>
+      {!ad && <div style={{ textAlign: "center", marginTop: 12 }}>
         <button className="btn btn-outline btn-sm" onClick={() => setRegister(!register)}>{register ? t("have_account") : t("no_account")}</button>
-      </div>
+      </div>}
     </div></div>
   );
 }
@@ -159,7 +162,7 @@ function Shell() {
         <div className="sidebar-footer">
           <div className="user-chip"><strong>{user!.full_name}</strong><span>{t(roles[user!.role])}</span></div>
           <div className="stack" style={{ gap: 6 }}>
-            <button className="btn btn-ghost btn-sm" onClick={() => setDialog("password")}>🔑 {t("change_password")}</button>
+            {user!.source === "local" && <button className="btn btn-ghost btn-sm" onClick={() => setDialog("password")}>🔑 {t("change_password")}</button>}
             <button className="btn btn-ghost btn-sm" onClick={async () => { if (await run("POST", "/auth/logout", undefined, () => null)) { location.hash = ""; setUser(null); } }}>⎋ {t("logout")}</button>
           </div>
         </div>

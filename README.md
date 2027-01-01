@@ -58,6 +58,27 @@ sudo bash install.sh
 - كل سيرفر بيستخدم حتى 11 اتصال (`DB_POOL_SIZE` + اتصال للتحديث اللحظي).
 - لو فيه PgBouncer، لازم يكون session mode: التحديث اللحظي (`LISTEN`) لا يعمل في transaction mode.
 
+### الدخول بحسابات Active Directory
+
+اختياري. الدخول يكون لأعضاء جروب واحد في الـ AD (ومعاه الجروبات اللي جواه)، والأدوار والصلاحيات تتحدد من صفحة المستخدمين في التطبيق.
+
+1. في الـ AD: اعمل جروب، مثلًا `HW-Warehouse-Users`، وضيف الناس فيه. اعمل يوزر عادي للقراءة، مثلًا `svc-hwwarehouse`.
+2. السيرفر لازم يوصل للـ Domain Controller باسمه على بورت 636 (LDAPS)، ويثق في شهادة الـ Root CA:
+
+```bash
+sudo cp root-ca.crt /usr/local/share/ca-certificates/company-root-ca.crt    # صيغة PEM
+sudo update-ca-certificates
+```
+
+3. املأ `AD_SERVER` و`AD_DOMAIN` و`AD_GROUP` و`AD_BIND_USER` و`AD_BIND_PASSWORD` في `.env`، وشغّل `sudo bash install.sh`.
+
+ملاحظات:
+
+- أول دخول لأي شخص يظهر `معلّق` في صفحة المستخدمين لحد ما الأدمن يحدد صلاحياته ويفعّله.
+- الأدمن المحلي فقط هو اللي يفضل يدخل بباسورد التطبيق، عشان يقدر يدخل لو الـ AD وقع. باقي الحسابات المحلية تقف. لو اسم واحد منها مطابق لاسمه في الـ AD، يترحّل بصلاحياته بعد موافقة الأدمن.
+- اللي يتشال من الجروب أو يتقفل حسابه يخرج خلال 5 دقائق. لو الـ AD مش متاح، اللي داخلين بيفضلوا داخلين.
+- الـ Primary Group بتاع اليوزر (عادةً `Domain Users`) لا ينفع في `AD_GROUP`.
+
 ### نقل المستخدمين من النسخة القديمة
 
 سيب `ADMIN_USER` فاضي في `.env` قبل التسطيب، وبعده:
@@ -83,6 +104,7 @@ sudo bash update.sh
 
 ```bash
 sudo bash deploy/manage.sh check-db            # فحص الاتصال بالداتا بيز
+sudo bash deploy/manage.sh check-ad            # فحص Active Directory ومين مسموح له
 sudo bash deploy/manage.sh create-admin NAME   # أدمن جديد
 sudo journalctl -u hw-warehouse -n 50          # اللوج
 ```

@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException
 
-from . import db
+from . import accounts, db
 from .errors import ApiError
 from .events import hub
 from .middleware import GuardMiddleware
@@ -27,7 +27,9 @@ async def lifespan(_: FastAPI):
     db.migrate()
     db.open_pool()
     hub.start()
+    accounts.watcher.start()
     yield
+    accounts.watcher.stop()
     hub.stop()
     db.close_pool()
 

@@ -103,6 +103,8 @@ class World:
 @pytest.fixture
 def w(server):
     with db.tx() as conn:
-        tables = [r["tablename"] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname=%s", (SCHEMA,))]
+        # schema_migrations stays: emptied, the next server to start would run every migration again.
+        tables = [r["tablename"] for r in conn.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname=%s AND tablename<>'schema_migrations'", (SCHEMA,))]
         conn.execute(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE")
     return World()

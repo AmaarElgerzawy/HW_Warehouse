@@ -1,4 +1,4 @@
-"""Server commands: python -m app.cli check-db | setup-db | migrate | create-admin NAME | import-sqlite FILE"""
+"""Server commands: python -m app.cli check-db | check-ad | setup-db | migrate | create-admin NAME | import-sqlite FILE"""
 import argparse
 import os
 import sqlite3
@@ -9,7 +9,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-from . import db
+from . import ad, db
 from .security import hash_password, temp_password
 
 
@@ -98,10 +98,25 @@ def check_db() -> None:
     print(f"Schema {schema}: {'ready' if exists else 'will be created on first start'}")
 
 
+def check_ad() -> None:
+    """Report whether Active Directory can be used and who may sign in. Changes nothing."""
+    if not ad.enabled():
+        print("Active Directory is off (AD_SERVER is empty)")
+        return
+    try:
+        people = ad.members()
+    except ad.AdError as exc:
+        sys.exit(f"Failed: {exc}")
+    print(f"Active Directory works. {len(people)} people in '{os.environ['AD_GROUP']}' may sign in")
+    for person in sorted(people, key=lambda p: p.username)[:20]:
+        print(f"  {person.username}  {person.full_name}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check-db")
+    commands.add_parser("check-ad")
     commands.add_parser("setup-db")
     commands.add_parser("migrate")
     admin = commands.add_parser("create-admin")
@@ -111,6 +126,9 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "check-db":
         check_db()
+        return
+    if args.command == "check-ad":
+        check_ad()
         return
     if args.command == "setup-db":
         setup_db()

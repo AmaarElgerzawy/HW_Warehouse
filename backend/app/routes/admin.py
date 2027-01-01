@@ -7,6 +7,7 @@ from typing import Literal
 import psycopg
 from fastapi import APIRouter, Depends, Response
 
+from .. import ad
 from .. import security as sec
 from ..common import (FAULTY, STATUSES, Body, Name, Page, Where, audit, change_stock, log_device, log_item, next_code,
                       refresh_low_stock)
@@ -75,22 +76,27 @@ def lock_user(conn, user_id: int) -> dict:
 
 
 def keep_an_admin(conn, user_id: int) -> None:
-    if not conn.execute("SELECT 1 FROM users WHERE role='admin' AND status='active' AND id<>%s", (user_id,)).fetchone():
-        raise ApiError(409, "last_admin", "At least one active admin must remain")
+    # It must be a local one: an admin from AD cannot sign in while AD is down.
+    if not conn.execute("""SELECT 1 FROM users WHERE role='admin' AND status='active' AND source='local' AND id<>%s""",
+                        (user_id,)).fetchone():
+        raise ApiError(409, "last_admin", "At least one active local admin must remain")
 
 
 @router.get("/users")
 def list_users():
     with tx() as conn:
-        rows = conn.execute("""SELECT id, username, full_name, role, status, permissions, must_change_password, created_at
+        rows = conn.execute("""SELECT id, username, full_name, role, status, permissions, must_change_password, created_at, source
                                FROM users ORDER BY CASE status WHEN 'pending' THEN 1 WHEN 'active' THEN 2 ELSE 3 END, id""").fetchall()
     for r in rows:
         r["permissions"] = sec.resolve_permissions(r["role"], r["permissions"])
-    return {"users": rows, "all_permissions": sec.ALL_PERMISSIONS, "role_defaults": sec.DEFAULT_ROLE_PERMS}
+    return {"users": rows, "all_permissions": sec.ALL_PERMISSIONS, "role_defaults": sec.DEFAULT_ROLE_PERMS,
+            "ad": ad.enabled()}
 
 
 @router.post("/users", status_code=201)
 def create_user(body: NewUser, user: sec.User = Depends(sec.admin_only)):
+    if ad.enabled() and body.role != "admin":
+        raise ApiError(400, "ad_account", "Accounts come from Active Directory. Only admins can be local")
     username = body.username.lower()
     if len(username) < 3:
         raise ApiError(400, "invalid_input", "Username needs at least 3 characters")
@@ -138,6 +144,8 @@ def reset_password(user_id: int, user: sec.User = Depends(sec.admin_only)):
     password_hash = sec.hash_password(password)
     with tx() as conn:
         target = lock_user(conn, user_id)
+        if target["source"] == "ad":
+            raise ApiError(400, "ad_account", "This password is managed in Active Directory")
         conn.execute("UPDATE users SET password_hash=%s, must_change_password=true WHERE id=%s", (password_hash, user_id))
         conn.execute("DELETE FROM sessions WHERE user_id=%s", (user_id,))
         audit(conn, user, "PASSWORD_RESET", target["username"], "Temporary password issued")
